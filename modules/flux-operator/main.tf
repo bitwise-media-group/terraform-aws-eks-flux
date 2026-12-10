@@ -17,8 +17,9 @@
 #                        verify and apply the image
 #
 # Everything is pulled from the platform registry (charts/flux-operator,
-# charts/flux-instance, mirrored fluxcd controller images), so the artifact
-# store must be populated by flux-containers before the first bootstrap.
+# charts/flux-instance, the mirrored flux-operator and fluxcd controller
+# images), so the artifact store must be populated by flux-containers before
+# the first bootstrap.
 #
 # The operator, instance and application releases are BOOTSTRAP-ONLY
 # (ignore_changes): the platform's flux component adopts the first two by
@@ -50,6 +51,23 @@ locals {
   # Flux controllers via a kustomize patch on the generated flux-system
   # Deployments.
   system_node_selector = { role = "system" }
+
+  # The operator image, from the mirror when there is one; null keeps the
+  # chart default (ghcr.io).
+  operator_image = var.image_mirror == null ? null : "${var.image_mirror}/ghcr.io/controlplaneio-fluxcd/flux-operator"
+
+  # The FluxInstance's distribution.artifact. Never the chart default
+  # (upstream's :latest, an ungated channel that can reference controller
+  # images the mirror doesn't carry yet), and by default no artifact at all:
+  # the empty string renders the field null, which the API server prunes, so
+  # the operator builds the controllers from the manifests embedded in its own
+  # image - release-frozen content matching the operator just installed, and
+  # pulled from wherever that image came from. A remote artifact would be a
+  # second pull, and one the operator cannot authenticate to ECR: it reads
+  # registry credentials from distribution.artifactPullSecret alone, never its
+  # Pod Identity. Post-adoption, the stack's flux component renders no
+  # artifact either (embedded-only).
+  distribution_artifact = var.distribution.artifact != null ? var.distribution.artifact : ""
 
   controller_patches = [
     {
@@ -178,6 +196,11 @@ resource "helm_release" "flux_operator" {
       {
         nodeSelector = local.system_node_selector
       },
+      # The mirror's copy of the operator image; the tag stays the chart's
+      # appVersion, so chart and image never drift apart.
+      local.operator_image == null ? {} : {
+        image = { repository = local.operator_image }
+      },
       # The web server reads its Web Config API document (SSO, base URL) from
       # this Secret and hot-reloads on change, so the Secret may be delivered
       # after bootstrap.
@@ -216,17 +239,7 @@ resource "helm_release" "flux_instance" {
         distribution = {
           version  = var.distribution.version
           registry = var.distribution.registry
-          # Never the chart default (upstream's :latest, an ungated channel
-          # that can reference controller images the mirror doesn't carry yet
-          # -- a fresh bootstrap would wedge in ImagePullBackOff). Chart
-          # version == operator version == manifests tag, so this pin is
-          # release-frozen content identical to the manifests embedded in the
-          # operator image just installed. Post-adoption, the stack's flux
-          # component drops the field entirely (embedded-only).
-          artifact = coalesce(
-            var.distribution.artifact,
-            "oci://ghcr.io/controlplaneio-fluxcd/flux-operator-manifests:v${helm_release.flux_operator.metadata.version}",
-          )
+          artifact = local.distribution_artifact
         }
         cluster = {
           type          = "aws"

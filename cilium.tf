@@ -19,6 +19,7 @@
 
 locals {
   cilium_chart_repository = coalesce(var.cilium.repository, "oci://${var.platform_registry.url}/charts")
+  cilium_image_repository = "${local.image_mirror}/quay.io/cilium"
 
   # kubeProxyReplacement needs a direct route to the API server, since there is
   # no kube-proxy to service-route it. The endpoint is only known after the
@@ -50,14 +51,35 @@ locals {
     # hostname shares its address (gateway.tf reserves the EIPs behind it).
     gatewayAPI = { enabled = true }
 
+    # --- images -----------------------------------------------------------
+    # Every image this release runs comes from the mirror, never quay.io:
+    # the release is installed before anything else, so a cluster without a
+    # route to a public registry would otherwise wedge with no CNI. Only the
+    # repositories move; the chart's tags and digests stand, since
+    # flux-containers mirrors by digest. These are the images the values
+    # here actually render - the agent, the operator, the envoy DaemonSet
+    # (on by default, and what the Gateway API rides) and nodeinit. Enabling
+    # anything else (hubble-relay, clustermesh, ...) via helm_values needs
+    # its image redirected the same way.
+    image = { repository = "${local.cilium_image_repository}/cilium" }
+    envoy = {
+      image = { repository = "${local.cilium_image_repository}/cilium-envoy" }
+    }
+
     # --- placement --------------------------------------------------------
     # The operator is a Deployment and must be schedulable on a node with no
     # working CNI, so it runs hostNetwork and tolerates the not-ready taint.
     operator = {
       replicas = 1
+      # The chart appends the cloud to this repository (eni.enabled selects
+      # operator-aws), so the mirror carries quay.io/cilium/operator-aws.
+      image = { repository = "${local.cilium_image_repository}/operator" }
     }
     # Cleans up leftover CNI configuration on nodes joining or rejoining.
-    nodeinit = { enabled = true }
+    nodeinit = {
+      enabled = true
+      image   = { repository = "${local.cilium_image_repository}/startup-script" }
+    }
   }
 }
 
@@ -161,7 +183,11 @@ resource "helm_release" "cilium" {
   chart      = "cilium"
   version    = var.cilium.chart_version
 
-  values = [yamlencode(merge(local.cilium_values, var.cilium.helm_values))]
+  # Two documents rather than one merged map, so helm deep-merges helm_values
+  # over the computed values: an override such as operator.replicas then keeps
+  # operator.image (a shallow merge would replace the whole operator map and
+  # silently fall back to the chart's upstream image).
+  values = [yamlencode(local.cilium_values), yamlencode(var.cilium.helm_values)]
 
   # There are no nodes yet - that is the point. The objects land in the API
   # server so the agent starts the instant the first node registers; waiting

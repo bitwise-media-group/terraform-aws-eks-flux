@@ -29,3 +29,16 @@ output "applications" {
     }
   }
 }
+
+output "images" {
+  description = <<-EOT
+    Where the bootstrap releases pull from beyond their charts, read back from the rendered release values: the
+    flux-operator image repository (null when the chart's upstream default applies), the registry the Flux controller
+    images come from, and the distribution artifact (null when the operator builds from its embedded manifests).
+  EOT
+  value = {
+    operator     = try(yamldecode(helm_release.flux_operator.values[0]).image.repository, null)
+    distribution = yamldecode(helm_release.flux_instance.values[0]).instance.distribution.registry
+    artifact     = try(coalesce(yamldecode(helm_release.flux_instance.values[0]).instance.distribution.artifact), null)
+  }
+}

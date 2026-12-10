@@ -50,6 +50,20 @@ Run flux-containers' publish workflow. It mirrors every chart and image the plat
 one keylessly. That includes `cilium` and `karpenter`, plus the runner scale-set controller chart and runner image if
 you elect `arc`. The cluster bootstrap pulls the Cilium and flux charts from the store, so this step must finish first.
 
+The bootstrap pulls images from the store too, never from a public registry, so a cluster in a VPC with no route to the
+internet still comes up. Before the first cluster bootstraps, the store must carry each of these under
+`<prefix>/images/<original-path>`, at the tags and digests its chart pins:
+
+| Release         | Images                                                                                                                                                                        |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cilium`        | `quay.io/cilium/cilium`, `quay.io/cilium/operator-aws`, `quay.io/cilium/cilium-envoy`, `quay.io/cilium/startup-script`                                                        |
+| `flux-operator` | `ghcr.io/controlplaneio-fluxcd/flux-operator`                                                                                                                                 |
+| `flux-instance` | the Flux controllers under `ghcr.io/fluxcd/`: `source-controller`, `kustomize-controller`, `helm-controller` and `notification-controller` at the distribution's Flux version |
+
+The `FluxInstance` names no `distribution.artifact`, so the operator builds the controllers from the manifests embedded
+in its own image, and `flux-operator-manifests` needs no mirror. If you set `flux.distribution.artifact`, it must be
+pullable without credentials, because the operator pulls it anonymously.
+
 ## 4. Publish the platform
 
 Merge to flux-manifests' `main`. Its release workflow pushes an edge build of every component image, then of the

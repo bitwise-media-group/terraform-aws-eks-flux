@@ -17,8 +17,10 @@ installs them.
 | 3   | `flux-instance`     | The `FluxInstance`, from which the operator creates the controllers and the sync `OCIRepository`                     | Adopted by the flux component |
 | 4   | `application-<key>` | A local chart: one application's seed (see [Applications](applications.md))                                          | Adopted by the application    |
 
-All charts and controller images come from the platform registry: `charts/flux-operator`, `charts/flux-instance` and the
-mirrored fluxcd images. flux-containers must have populated the store before the first bootstrap.
+All charts and images come from the platform registry: `charts/flux-operator`, `charts/flux-instance`, the mirrored
+flux-operator image and the mirrored fluxcd controller images. The operator builds the controllers from the manifests
+embedded in its own image, so no `flux-operator-manifests` artifact is pulled. flux-containers must have populated the
+store before the first bootstrap ([which images](../getting-started/bootstrap.md#3-publish-charts-and-images)).
 
 Releases 1, 3 and 4 are **bootstrap-only** (`ignore_changes`). The platform's flux component adopts the operator and
 instance by release name and follows the newest mirrored charts. So a flux-containers publish upgrades flux on a running

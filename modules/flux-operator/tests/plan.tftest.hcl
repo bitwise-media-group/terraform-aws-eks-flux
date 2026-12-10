@@ -64,6 +64,64 @@ run "bootstrap_chain" {
   }
 }
 
+# The distribution artifact is a pull the operator makes with no credentials
+# but an artifactPullSecret, so by default there is none: the field renders
+# null and the operator builds from the manifests embedded in its own image.
+# Without a mirror the operator image stays the chart default.
+run "operator_uses_embedded_manifests" {
+  command = plan
+
+  assert {
+    condition     = yamldecode(helm_release.flux_instance.values[0]).instance.distribution.artifact == ""
+    error_message = "without distribution.artifact the FluxInstance must name no artifact (never upstream's flux-operator-manifests on ghcr.io)"
+  }
+
+  assert {
+    condition     = output.images.artifact == null && output.images.operator == null
+    error_message = "with neither an artifact nor an image_mirror, the images output must report the embedded manifests and the chart's operator image"
+  }
+
+  assert {
+    condition     = output.images.distribution == var.distribution.registry
+    error_message = "the Flux controllers must come from distribution.registry"
+  }
+}
+
+run "operator_image_from_the_mirror" {
+  command = plan
+
+  variables {
+    image_mirror = "123456789012.dkr.ecr.eu-west-2.amazonaws.com/platform/images"
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.flux_operator.values[0]).image.repository == "123456789012.dkr.ecr.eu-west-2.amazonaws.com/platform/images/ghcr.io/controlplaneio-fluxcd/flux-operator"
+    error_message = "with an image_mirror the operator image must come from <mirror>/ghcr.io/controlplaneio-fluxcd/flux-operator"
+  }
+
+  assert {
+    condition     = !can(yamldecode(helm_release.flux_operator.values[0]).image.tag)
+    error_message = "only the repository moves: the tag must stay the chart's appVersion"
+  }
+}
+
+run "distribution_artifact_override" {
+  command = plan
+
+  variables {
+    distribution = {
+      version  = "2.x"
+      registry = "123456789012.dkr.ecr.eu-west-2.amazonaws.com/platform/images/ghcr.io/fluxcd"
+      artifact = "oci://registry.example.com/flux-operator-manifests:v0.64.1"
+    }
+  }
+
+  assert {
+    condition     = output.images.artifact == "oci://registry.example.com/flux-operator-manifests:v0.64.1"
+    error_message = "distribution.artifact must still override the embedded manifests"
+  }
+}
+
 run "sync_is_signature_verified" {
   command = plan
 

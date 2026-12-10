@@ -61,6 +61,14 @@ The **registry** decides, never the cloud:
 `ECRArtifactTag` input providers. Both get Pod Identity roles scoped to the platform registry prefix, never the whole
 registry.
 
+### Images
+
+The root passes `image_mirror` (`<platform registry>/images`), so the operator image comes from the store's copy of
+`ghcr.io/controlplaneio-fluxcd/flux-operator`, and the Flux controllers come from `distribution.registry`. The
+`FluxInstance` names no `distribution.artifact`. The operator builds the controllers from the manifests embedded in its
+own image, which match the operator version just installed. A remote artifact would be one more pull, and the operator
+can't authenticate it to ECR: it reads credentials only from an `artifactPullSecret`, never from its Pod Identity.
+
 ### Placement
 
 Platform controllers run on the always-on system node group, never on Karpenter capacity. The operator is pinned through

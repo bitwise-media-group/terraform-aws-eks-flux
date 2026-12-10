@@ -39,10 +39,22 @@ variable "instance_chart" {
   nullable = false
 }
 
+variable "image_mirror" {
+  description = <<-EOT
+    Registry prefix that mirrors upstream images under their original host and path, e.g. <registry>/images: the
+    flux-operator image is then pulled from <prefix>/ghcr.io/controlplaneio-fluxcd/flux-operator rather than ghcr.io.
+    Null keeps the chart's upstream default.
+  EOT
+  type        = string
+  default     = null
+}
+
 variable "distribution" {
   description = <<-EOT
-    Flux distribution: version constraint and the registry hosting the mirrored fluxcd controller images (and
-    optionally the OCI artifact with the operator's manifests).
+    Flux distribution: version constraint and the registry hosting the mirrored fluxcd controller images. artifact
+    optionally names an OCI artifact carrying the operator's manifests; null (the default) uses the manifests embedded
+    in the operator image. The operator pulls an artifact anonymously (it has no pull secret here and never uses its
+    Pod Identity for this), so one in a private registry such as ECR cannot be read.
   EOT
   type = object({
     version  = string

@@ -46,8 +46,16 @@ locals {
   # platform registry; pods pull mirrored images from the same place.
   container_registry = var.platform_registry.url
 
+  # flux-containers mirrors each upstream image beneath images/, keeping its
+  # original host and path (quay.io/cilium/cilium ->
+  # <registry>/images/quay.io/cilium/cilium). Every image the bootstrap
+  # releases run derives from this prefix - the Flux controllers, the
+  # flux-operator and Cilium - so a VPC with no route to a public registry
+  # bootstraps all the same.
+  image_mirror = "${local.container_registry}/images"
+
   default_charts_repository     = "oci://${var.platform_registry.url}/charts"
-  default_distribution_registry = "${local.container_registry}/images/ghcr.io/fluxcd"
+  default_distribution_registry = "${local.image_mirror}/ghcr.io/fluxcd"
 
   # The platform entrypoint image: one small artifact whose ResourceSet
   # ranges over PLATFORM_COMPONENTS and emits an OCIRepository +
@@ -327,6 +335,7 @@ module "flux_operator" {
     repository = coalesce(var.flux.instance_chart.repository, local.default_charts_repository)
     version    = var.flux.instance_chart.version
   }
+  image_mirror = local.image_mirror
   distribution = {
     version  = var.flux.distribution.version
     registry = coalesce(var.flux.distribution.registry, local.default_distribution_registry)

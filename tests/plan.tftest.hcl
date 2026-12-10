@@ -246,6 +246,116 @@ run "cilium_is_the_cni" {
   }
 }
 
+# The bootstrap runs before anything can mirror, proxy or rewrite an image, so
+# every image and artifact its releases render must already sit under
+# platform_registry: a VPC with no route to a public registry otherwise wedges
+# in ImagePullBackOff (cilium before any node is Ready, flux-operator before
+# anything reconciles). The first assert pins the images each chart is known
+# to run, so dropping one (a chart default creeping back) fails; the second
+# sweeps every image reference the releases render, so a new one pointing
+# anywhere else fails too.
+run "bootstrap_pulls_only_from_the_platform_registry" {
+  command = plan
+
+  # k8sServiceHost comes from the endpoint, which is otherwise unknown until
+  # apply - and with it every byte of the cilium values.
+  override_resource {
+    target          = aws_eks_cluster.main
+    override_during = plan
+    values = {
+      endpoint = "https://0123456789ABCDEF0123456789ABCDEF.gr7.eu-west-2.eks.amazonaws.com"
+      identity = [{ oidc = [{ issuer = "https://oidc.eks.eu-west-2.amazonaws.com/id/0123456789ABCDEF0123456789ABCDEF" }] }]
+    }
+  }
+
+  # A known issuer would otherwise send the (unmocked) tls provider to fetch it.
+  override_data {
+    target          = data.tls_certificate.cluster
+    override_during = plan
+    values = {
+      certificates = [{ sha1_fingerprint = "9e99a48a9960b14926bb7f3b02e22da2b0ab7280" }]
+    }
+  }
+
+  assert {
+    condition = (
+      yamldecode(helm_release.cilium.values[0]).image.repository == "${var.platform_registry.url}/images/quay.io/cilium/cilium"
+      && yamldecode(helm_release.cilium.values[0]).operator.image.repository == "${var.platform_registry.url}/images/quay.io/cilium/operator"
+      && yamldecode(helm_release.cilium.values[0]).envoy.image.repository == "${var.platform_registry.url}/images/quay.io/cilium/cilium-envoy"
+      && yamldecode(helm_release.cilium.values[0]).nodeinit.image.repository == "${var.platform_registry.url}/images/quay.io/cilium/startup-script"
+    )
+    error_message = "cilium must pull its agent, operator (operator-aws), envoy and nodeinit images from <platform_registry>/images/quay.io/cilium, never quay.io"
+  }
+
+  assert {
+    condition = (
+      module.flux_operator.images.operator == "${var.platform_registry.url}/images/ghcr.io/controlplaneio-fluxcd/flux-operator"
+      && module.flux_operator.images.distribution == "${var.platform_registry.url}/images/ghcr.io/fluxcd"
+    )
+    error_message = "the flux-operator and Flux controller images must come from <platform_registry>/images/ghcr.io, never ghcr.io"
+  }
+
+  assert {
+    condition     = module.flux_operator.images.artifact == null
+    error_message = "by default the FluxInstance must carry no distribution.artifact (the operator builds from its embedded manifests), never upstream's flux-operator-manifests on ghcr.io"
+  }
+
+  assert {
+    condition = alltrue([
+      for ref in concat(
+        flatten([
+          for doc in helm_release.cilium.values :
+          regexall("\"(?:repository|override|registry|artifact)\":\"([^\"]+)\"", jsonencode(yamldecode(doc)))
+        ]),
+        [for ref in values(module.flux_operator.images) : ref if ref != null],
+      ) : startswith(trimprefix(ref, "oci://"), "${var.platform_registry.url}/")
+    ])
+    error_message = "every image or artifact a bootstrap release renders must live under platform_registry.url"
+  }
+}
+
+# helm_values rides as its own values document, so helm deep-merges it: an
+# override of one operator field must not drop the computed operator image (a
+# shallow merge would, falling back to quay.io).
+run "cilium_overrides_keep_the_mirrored_images" {
+  command = plan
+
+  variables {
+    cilium = {
+      helm_values = {
+        operator = { replicas = 2 }
+      }
+    }
+  }
+
+  override_resource {
+    target          = aws_eks_cluster.main
+    override_during = plan
+    values = {
+      endpoint = "https://0123456789ABCDEF0123456789ABCDEF.gr7.eu-west-2.eks.amazonaws.com"
+      identity = [{ oidc = [{ issuer = "https://oidc.eks.eu-west-2.amazonaws.com/id/0123456789ABCDEF0123456789ABCDEF" }] }]
+    }
+  }
+
+  # A known issuer would otherwise send the (unmocked) tls provider to fetch it.
+  override_data {
+    target          = data.tls_certificate.cluster
+    override_during = plan
+    values = {
+      certificates = [{ sha1_fingerprint = "9e99a48a9960b14926bb7f3b02e22da2b0ab7280" }]
+    }
+  }
+
+  assert {
+    condition = (
+      length(helm_release.cilium.values) == 2
+      && yamldecode(helm_release.cilium.values[1]).operator == { replicas = 2 }
+      && can(yamldecode(helm_release.cilium.values[0]).operator.image.repository)
+    )
+    error_message = "cilium.helm_values must be its own values document over the computed one, so a partial override keeps the mirrored image"
+  }
+}
+
 run "node_group_gates_on_cilium" {
   command = plan
 

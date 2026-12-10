@@ -301,7 +301,14 @@ variable "cilium" {
     operator_pod_identity moves the ENI permissions off the node role and onto a Pod Identity association. Off by
     default: in ENI mode the agent cannot report Ready until the operator has attached ENIs, but the pod-identity-agent
     addon only installs once nodes exist - a bootstrap cycle. Turn it on against a running cluster if the node-role
-    grant is unacceptable. helm_values is merged OVER the computed values for anything not modelled here.
+    grant is unacceptable.
+
+    Every image the release runs (agent, operator-aws, envoy, nodeinit) comes from
+    <platform_registry.url>/images/quay.io/cilium, never quay.io, so the store must mirror them before the first
+    bootstrap. helm_values is passed as a second values document, which helm deep-merges OVER the computed values for
+    anything not modelled here: overriding one field of a map (operator.replicas) keeps the rest (operator.image).
+    Anything it enables beyond those images (hubble-relay, clustermesh, ...) needs its image repository redirected the
+    same way.
   EOT
   type = object({
     chart_version         = optional(string)
@@ -991,6 +998,12 @@ variable "flux" {
     published as FLUX_SYNC_SEMVER with its tag regexp as FLUX_SYNC_SEMVER_FILTER (empty for stable); a pinned vX.Y.Z or
     full build tag is followed verbatim. sync.path selects the per-cloud tree ("aws" -- requires platform-manifests >=
     4.0.0), published as PLATFORM_TREE so applications select the same tree.
+
+    Images come from platform_registry as well: the flux-operator from
+    <registry>/images/ghcr.io/controlplaneio-fluxcd/flux-operator and the controllers from distribution.registry
+    (default <registry>/images/ghcr.io/fluxcd). distribution.artifact defaults to none, so the operator builds from
+    the manifests embedded in its image. An artifact set here must be pullable anonymously: the operator does not
+    use its Pod Identity for it.
   EOT
   type = object({
     operator_chart = optional(object({
