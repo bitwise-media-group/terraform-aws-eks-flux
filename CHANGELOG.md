@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.2](https://github.com/bitwise-media-group/terraform-aws-eks-flux/compare/v0.2.1...v0.2.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update bitwise-media-group/github-workflows action to v8.5.1 ([#115](https://github.com/bitwise-media-group/terraform-aws-eks-flux/issues/115)) ([12e6a3c](https://github.com/bitwise-media-group/terraform-aws-eks-flux/commit/12e6a3c1e3ba79671c2dbd609c1741c566be1ea8))
+* **deps:** update bitwise-media-group/github-workflows action to v9 ([#122](https://github.com/bitwise-media-group/terraform-aws-eks-flux/issues/122)) ([164ad05](https://github.com/bitwise-media-group/terraform-aws-eks-flux/commit/164ad0509aa772ec8277dbaa6fc03c1342375231))
+* pull every bootstrap image from platform_registry ([b14ff06](https://github.com/bitwise-media-group/terraform-aws-eks-flux/commit/b14ff06bd78457c57b72a23e10ef2e88d75f64be)), refs [#112](https://github.com/bitwise-media-group/terraform-aws-eks-flux/issues/112)
+
 ## [0.2.1](https://github.com/bitwise-media-group/terraform-aws-eks-flux/compare/v0.2.0...v0.2.1) (2026-11-30)
 
 
